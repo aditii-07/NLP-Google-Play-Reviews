@@ -3,6 +3,7 @@ import pandas as pd
 import joblib
 from pathlib import Path
 import matplotlib.pyplot as plt
+from google_play_scraper import reviews, Sort
 
 st.set_page_config(page_title="PlayReview NLP", page_icon="📱", layout="wide")
 ROOT = Path(__file__).parent
@@ -32,7 +33,14 @@ st.caption("Google Play review mining, LDA topic exploration and rating-based se
 
 page = st.sidebar.radio(
     "Navigate",
-    ["Overview", "Explore Reviews", "Sentiment Prediction", "LDA Topics", "Model Evaluation"]
+    [
+        "Overview",
+        "Explore Reviews",
+        "Sentiment Prediction",
+        "LDA Topics",
+        "Model Evaluation",
+        "Live Review Scraper"
+    ]
 )
 
 df = load_reviews()
@@ -114,3 +122,139 @@ elif page == "Model Evaluation":
         if "macro_f1" in metrics:
             st.bar_chart(metrics.set_index("model")[["macro_f1"]])
         st.caption("Use macro-F1 as well as accuracy, especially if positive and negative classes are imbalanced.")
+
+
+elif page == "Live Review Scraper":
+    st.header("🔴 Live Google Play Review Scraper")
+    st.write("Fetch recent reviews and analyze their sentiment using your trained ML model.")
+
+    app_id = st.text_input(
+        "Google Play App Package ID",
+        value="com.spotify.music",
+        help="Example: com.spotify.music"
+    )
+
+    country = st.selectbox(
+        "Select country",
+        ["us", "in", "gb", "ca", "au"]
+    )
+
+    language = st.selectbox(
+        "Select language",
+        ["en", "hi"]
+    )
+
+    review_count = st.slider(
+        "Number of reviews to fetch",
+        min_value=50,
+        max_value=1000,
+        value=200,
+        step=50
+    )
+
+    if st.button("🚀 Scrape Live Reviews", type="primary"):
+
+        if not app_id.strip():
+            st.error("Please enter a valid app package ID.")
+
+        else:
+            try:
+                with st.spinner("Fetching latest Google Play reviews..."):
+
+                    result, continuation_token = reviews(
+                        app_id.strip(),
+                        lang=language,
+                        country=country,
+                        sort=Sort.NEWEST,
+                        count=review_count
+                    )
+
+                if not result:
+                    st.warning("No reviews found.")
+
+                else:
+                    live_df = pd.DataFrame(result)
+
+                    live_df = live_df.rename(columns={
+                        "content": "review",
+                        "score": "rating",
+                        "at": "date"
+                    })
+
+                    live_df = live_df.dropna(subset=["review"])
+                    live_df = live_df.drop_duplicates(subset=["review"])
+
+                    # Load trained sentiment model
+                    pipeline = load_pipeline()
+
+                    # Predict sentiment
+                    live_df["predicted_label"] = pipeline.predict(
+                        live_df["review"].astype(str)
+                    )
+
+                    live_df["predicted_sentiment"] = (
+                        live_df["predicted_label"]
+                        .map({0: "Negative", 1: "Positive"})
+                    )
+
+                    st.success(
+                        f"Successfully fetched {len(live_df):,} reviews!"
+                    )
+
+                    # Summary metrics
+                    c1, c2, c3 = st.columns(3)
+
+                    c1.metric("Reviews fetched", len(live_df))
+
+                    positive = (
+                        live_df["predicted_sentiment"] == "Positive"
+                    ).sum()
+
+                    negative = (
+                        live_df["predicted_sentiment"] == "Negative"
+                    ).sum()
+
+                    c2.metric("Positive reviews", int(positive))
+                    c3.metric("Negative reviews", int(negative))
+
+                    # Sentiment chart
+                    st.subheader("Live Sentiment Distribution")
+
+                    sentiment_counts = (
+                        live_df["predicted_sentiment"].value_counts()
+                    )
+
+                    st.bar_chart(sentiment_counts)
+
+                    # Display reviews
+                    st.subheader("Scraped Reviews")
+
+                    display_cols = [
+                        "review",
+                        "rating",
+                        "date",
+                        "predicted_sentiment"
+                    ]
+
+                    st.dataframe(
+                        live_df[display_cols],
+                        use_container_width=True
+                    )
+
+                    # Download CSV
+                    csv = live_df.to_csv(index=False).encode("utf-8")
+
+                    st.download_button(
+                        label="⬇️ Download Live Reviews CSV",
+                        data=csv,
+                        file_name="live_google_play_reviews.csv",
+                        mime="text/csv"
+                    )
+
+            except Exception as e:
+                st.error(f"Unable to fetch reviews: {e}")
+                st.info(
+                    "Check the package ID, internet connection, "
+                    "and Google Play access. Try again later if "
+                    "the source is temporarily unavailable."
+                )
