@@ -8,6 +8,5 @@ venv/
 *.log
 .DS_Store
 
-# Private raw data - review reuse permissions
-data/google_play_reviews.csv
+
 
