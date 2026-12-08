@@ -1,0 +1,13 @@
+_pycache_/
+.ipynb_checkpoints/
+.venv/
+venv/
+.env
+
+# Temporary files
+*.log
+.DS_Store
+
+# Private raw data - review reuse permissions
+data/google_play_reviews.csv
+
